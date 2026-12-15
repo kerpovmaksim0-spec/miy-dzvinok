@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>body{margin:0}[hidden]{display:none!important}img{max-width:100%}</style>
+<title>Мій дзвінок</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Шкільний застосунок із таймерами: скільки лишилось до кінця уроку, до кінця перерви і до початку наступного уроку. Є редагований розклад уроків на тиждень і налаштування часу дзвінків. Також є список домашніх завдань із галочками, відлік днів до канікул, звуковий дзвінок і режим «не гасити екран». Схоже на електронний щоденник або розклад дзвінків.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Onest:wght@400;500;600&family=Unbounded:wght@500;600&display=swap">
+<style>
+/* Layout: one phone-first column. Home = status board + four timer widgets + today's list. Bottom tab bar switches Home / Timetable / Bells. */
+:root{
+  --bg:#F2F5F0; --surface:#FFFFFF; --surface-2:#E7ECE4; --ink:#16211B; --muted:#566660; --line:#D3DACF;
+  --accent:#0D7A5B; --accent-ink:#FFFFFF; --tint:#DDF1E8;
+  --amber:#8A5200; --amber-bg:#FBEFD2; --danger:#B3261E;
+  --board:#12291F; --board-ink:#EAF3EC; --board-muted:#A3BDAD; --chalk:#F4C542;
+  --f-display:'Unbounded','Onest',system-ui,sans-serif;
+  --f-body:'Onest',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --f-num:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0D1410; --surface:#16201B; --surface-2:#1F2C25; --ink:#E6EEE9; --muted:#94A69C; --line:#2A3A32;
+    --accent:#3FCB9A; --accent-ink:#06261B; --tint:#173A2D;
+    --amber:#F2B544; --amber-bg:#3A2D10; --danger:#FF8A80;
+    --board:#0A1913; --board-ink:#EAF3EC; --board-muted:#8FAA9A;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0D1410; --surface:#16201B; --surface-2:#1F2C25; --ink:#E6EEE9; --muted:#94A69C; --line:#2A3A32;
+  --accent:#3FCB9A; --accent-ink:#06261B; --tint:#173A2D;
+  --amber:#F2B544; --amber-bg:#3A2D10; --danger:#FF8A80;
+  --board:#0A1913; --board-ink:#EAF3EC; --board-muted:#8FAA9A;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{
+  background:var(--bg); color:var(--ink); font:400 1rem/1.45 var(--f-body);
+  padding-block:16px 104px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+}
+.app{max-width:600px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+p,h1,h2,ol{margin:0}
+ol{padding:0;list-style:none}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+.brand{font:600 .72rem/1 var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.date{margin-top:8px;font-weight:500;text-transform:capitalize}
+.clock{font:700 1.15rem/1 var(--f-num);font-variant-numeric:tabular-nums;color:var(--ink)}
+
+.page-h{font:600 1.25rem/1.2 var(--f-display);text-wrap:balance}
+.view{display:flex;flex-direction:column;gap:16px;min-width:0}
+.body{display:flex;flex-direction:column;gap:16px;min-width:0}
+
+/* Hero board */
+.hero{background:var(--board);color:var(--board-ink);border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:12px;border:1px solid transparent}
+.chip{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;font-size:.8rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--board-muted)}
+.dot{width:9px;height:9px;border-radius:50%;background:#8FA89A;flex:none}
+.hero[data-state="lesson"] .dot{background:#5FD3A3}
+.hero[data-state="break"] .dot{background:var(--chalk)}
+.h-title{font:600 1.35rem/1.2 var(--f-display);text-wrap:balance;overflow-wrap:anywhere}
+.h-meta{color:var(--board-muted);overflow-wrap:anywhere}
+.bar{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.track{height:8px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden}
+.fill{height:100%;width:0;border-radius:99px;background:var(--chalk);transition:width .9s linear}
+.hero[data-state="lesson"] .fill{background:#5FD3A3}
+.bar-l{display:flex;justify-content:space-between;gap:12px;font:500 .8rem var(--f-num);color:var(--board-muted)}
+
+/* Timer widgets */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.tile[data-active="1"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.t-label{display:flex;align-items:center;gap:8px;font-size:.78rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.t-label::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--line);flex:none}
+.tile[data-active="1"] .t-label::before{background:var(--accent)}
+.t-val{font:700 clamp(1.35rem,6vw,1.9rem)/1.1 var(--f-num);font-variant-numeric:tabular-nums;color:var(--muted);overflow-wrap:anywhere}
+.tile[data-active="1"] .t-val{color:var(--ink)}
+.t-cap{font-size:.82rem;color:var(--muted);line-height:1.35}
+
+/* Cards, lists */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.card-h{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.card-h h2{font:600 1rem/1.2 var(--f-display)}
+.card-h span{color:var(--muted);font-size:.88rem;text-transform:capitalize}
+.today{display:flex;flex-direction:column;gap:6px}
+.row{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 10px;border-radius:12px}
+.row .n{font:700 .95rem var(--f-num);text-align:center}
+.row .s{font-weight:600;overflow-wrap:anywhere}
+.row .tm{font:500 .8rem var(--f-num);color:var(--muted)}
+.row .rm{font-size:.88rem;color:var(--muted);text-align:right}
+.row.now{background:var(--tint)}
+.row.next{background:var(--surface-2)}
+.row.past .s,.row.past .n{color:var(--muted);font-weight:500}
+.pill{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:99px;background:var(--accent);color:var(--accent-ink);font-size:.7rem;font-weight:600;letter-spacing:.03em;text-transform:uppercase;vertical-align:1px}
+.pill.alt{background:var(--ink);color:var(--bg)}
+.empty{color:var(--muted)}
+.link{align-self:flex-start;color:var(--accent);font-weight:600;text-decoration:none;min-height:44px;display:inline-flex;align-items:center}
+.link:hover{text-decoration:underline}
+
+/* Forms */
+.inp{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);min-width:0}
+.inp::placeholder{color:var(--muted);opacity:.8}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field label,.lbl{font-size:.82rem;font-weight:600;color:var(--muted)}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.btn{min-height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font-weight:600;cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.armed{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+.note{font-size:.88rem;color:var(--muted)}
+.note.warn{background:var(--amber-bg);color:var(--amber);padding:10px 12px;border-radius:10px}
+
+.tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.tab{position:relative;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surface);font-weight:600;cursor:pointer}
+.tab[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.tab[data-today="1"]::after{content:"";position:absolute;bottom:5px;left:50%;width:5px;height:5px;margin-left:-2px;border-radius:50%;background:currentColor}
+.slots{display:flex;flex-direction:column;gap:10px}
+.slot{display:grid;grid-template-columns:52px minmax(0,1fr) 84px;gap:8px;align-items:center}
+.slot-n{display:flex;flex-direction:column;align-items:center;line-height:1.2}
+.slot-n b{font:700 1rem var(--f-num)}
+.slot-n span{font:500 .72rem var(--f-num);color:var(--muted)}
+
+.bhead,.brow{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(0,1fr) 44px;gap:8px;align-items:center}
+.bhead{font-size:.78rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.brow .bn{font:700 .95rem var(--f-num);text-align:center}
+.brow .inp{font-family:var(--f-num)}
+.bwarn{grid-column:1/-1;font-size:.82rem;color:var(--amber);background:var(--amber-bg);padding:6px 10px;border-radius:8px}
+.x{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--danger);cursor:pointer;display:grid;place-items:center}
+.x:disabled{opacity:.4;cursor:not-allowed}
+.blist{display:flex;flex-direction:column;gap:10px}
+.bgap{display:flex;align-items:center;gap:10px;padding-left:36px;color:var(--muted);font-size:.9rem}
+.bgap .inp{width:84px;flex:none}
+.tsel{display:flex;align-items:center;gap:4px;min-width:0}
+.tsel .inp{padding-inline:6px;font:500 1rem var(--f-num);text-align:center;text-align-last:center}
+.tsel-c{font:700 1rem var(--f-num);color:var(--muted)}
+.ev-row{display:flex;align-items:center;gap:16px}
+.ev-days{font:700 2.2rem/1 var(--f-num);font-variant-numeric:tabular-nums;color:var(--accent)}
+.hw-form{display:flex;gap:10px}
+.hw-form .inp{flex:1}
+.hw-list{display:flex;flex-direction:column;gap:6px;list-style:none;margin:0;padding:0}
+.hw{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center}
+.hw input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent);margin:0}
+.hw label{overflow-wrap:anywhere;padding:8px 0}
+.hw.done label{color:var(--muted);text-decoration:line-through}
+.opt{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start;cursor:pointer}
+.opt input{width:22px;height:22px;accent-color:var(--accent);margin:2px 0 0}
+.opt span{display:flex;flex-direction:column;gap:2px}
+.opt small{color:var(--muted);font-size:.85rem}
+
+/* Bottom nav */
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--surface);border-top:1px solid var(--line);
+  padding:6px max(16px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.nav-in{display:flex;max-width:600px;margin:0 auto;gap:4px}
+.nav a{flex:1;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--muted);text-decoration:none;font-size:.74rem;font-weight:500;border-radius:12px}
+.nav a[aria-current="page"]{color:var(--accent);font-weight:600;background:var(--tint)}
+.nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){.fill{transition:none}}
+</style>
+
+<div class="app">
+  <header class="top">
+    <div>
+      <p class="brand">Мій дзвінок</p>
+      <p id="date" class="date"></p>
+    </div>
+    <p id="clock" class="clock"></p>
+  </header>
+
+  <main>
+    <section id="view-home" class="view" aria-label="Головна">
+      <article id="hero" class="hero" data-state="off">
+        <p class="chip"><span class="dot"></span><span id="h-chip"></span></p>
+        <h2 id="h-title" class="h-title"></h2>
+        <p id="h-meta" class="h-meta"></p>
+        <div id="h-bar" class="bar" hidden>
+          <div class="track"><div id="h-fill" class="fill"></div></div>
+          <div class="bar-l"><span id="h-lt"></span><span id="h-rt"></span></div>
+        </div>
+      </article>
+
+      <div class="tiles">
+        <section class="tile" id="t1" data-active="0"><p class="t-label">До кінця уроку</p><p class="t-val" id="v1">—</p><p class="t-cap" id="c1"></p></section>
+        <section class="tile" id="t2" data-active="0"><p class="t-label">До кінця перерви</p><p class="t-val" id="v2">—</p><p class="t-cap" id="c2"></p></section>
+        <section class="tile" id="t3" data-active="0"><p class="t-label">До початку уроку</p><p class="t-val" id="v3">—</p><p class="t-cap" id="c3"></p></section>
+        <section class="tile" id="t4" data-active="0"><p class="t-label">До кінця уроків</p><p class="t-val" id="v4">—</p><p class="t-cap" id="c4"></p></section>
+      </div>
+
+      <section class="card" aria-labelledby="today-h">
+        <div class="card-h"><h2 id="today-h">Сьогодні</h2><span id="today-s"></span></div>
+        <ol id="today" class="today"></ol>
+        <a class="link" href="#timetable">Редагувати розклад</a>
+      </section>
+
+      <section class="card" id="ev" hidden aria-label="Відлік до події">
+        <div class="ev-row">
+          <p class="ev-days" id="ev-days"></p>
+          <div><p class="t-label" id="ev-name"></p><p class="t-cap" id="ev-cap"></p></div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="hw-h">
+        <div class="card-h"><h2 id="hw-h">Домашнє завдання</h2><span id="hw-s"></span></div>
+        <form id="hw-form" class="hw-form">
+          <input class="inp" id="hw-text" type="text" maxlength="120" placeholder="Предмет і що задали" autocomplete="off" aria-label="Нове домашнє завдання">
+          <button class="btn primary" type="submit">Додати</button>
+        </form>
+        <ul id="hw-list" class="hw-list"></ul>
+      </section>
+    </section>
+
+    <section id="view-timetable" class="view" aria-label="Розклад" hidden>
+      <h2 class="page-h">Розклад уроків</h2>
+      <div class="body"></div>
+    </section>
+
+    <section id="view-bells" class="view" aria-label="Дзвінки" hidden>
+      <h2 class="page-h">Дзвінки</h2>
+      <div class="body"></div>
+    </section>
+  </main>
+</div>
+
+<datalist id="subjects"></datalist>
+
+<nav class="nav" aria-label="Розділи">
+  <div class="nav-in">
+    <a id="nav-home" href="#home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>Головна</span></a>
+    <a id="nav-timetable" href="#timetable"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg><span>Розклад</span></a>
+    <a id="nav-bells" href="#bells"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span>Дзвінки</span></a>
+  </div>
+</nav>
+
+<script>
+(function(){
+'use strict';
+const $=(s,r)=>(r||document).querySelector(s);
+const KEY='shkilnyi-dzvinok-v1';
+const DAYS=['Неділя','Понеділок','Вівторок','Середа','Четвер','П’ятниця','Субота'];
+const SHORT=['Нд','Пн','Вт','Ср','Чт','Пт','Сб'];
+const ON=['у неділю','у понеділок','у вівторок','у середу','у четвер','у п’ятницю','у суботу'];
+const DEF_AUTO={first:'08:30',len:45,brk:10,bigAfter:2,bigLen:20,count:7};
+const DEF_EVENT={name:'Зимові канікули',date:'2026-12-27'};
+const SUBJECTS=['Алгебра','Англійська мова','Біологія','Всесвітня історія','Географія','Геометрія','Захист України','Історія України','Інформатика','Математика','Музичне мистецтво','Образотворче мистецтво','Природознавство','Трудове навчання','Українська література','Українська мова','Фізика','Фізична культура','Хімія'];
+const SAMPLE={
+  1:[['Математика','21'],['Українська мова','14'],['Історія України','8'],['Фізика','12'],['Англійська мова','5'],['Фізична культура','Спортзал'],['Інформатика','30']],
+  2:[['Алгебра','21'],['Біологія','17'],['Українська література','14'],['Англійська мова','5'],['Географія','9'],['Образотворче мистецтво','3']],
+  3:[['Геометрія','21'],['Хімія','18'],['Фізика','12'],['Фізична культура','Спортзал'],['Всесвітня історія','8'],['Українська мова','14'],['Захист України','2']],
+  4:[['Українська мова','14'],['Алгебра','21'],['Англійська мова','5'],['Біологія','17'],['Інформатика','30'],['Музичне мистецтво','4']],
+  5:[['Геометрія','21'],['Українська література','14'],['Географія','9'],['Фізика','12'],['Трудове навчання','Майстерня']]
+};
+
+/* ---------- helpers ---------- */
+const p2=n=>String(n).padStart(2,'0');
+const toMin=v=>{const m=/^(\d{1,2}):(\d{2})$/.exec(v||'');if(!m)return NaN;const h=+m[1],mi=+m[2];return h>23||mi>59?NaN:h*60+mi;};
+const minStr=m=>p2(Math.floor(m/60))+':'+p2(m%60);
+function h(tag,props,...kids){
+  const el=document.createElement(tag);
+  for(const k in (props||{})){
+    const v=props[k];
+    if(v==null||v===false)continue;
+    if(k==='class')el.className=v;
+    else if(k==='text')el.textContent=v;
+    else if(k.slice(0,2)==='on')el.addEventListener(k.slice(2),v);
+    else el.setAttribute(k,v===true?'':v);
+  }
+  for(const c of kids.flat()){if(c==null||c===false)continue;el.append(c.nodeType?c:document.createTextNode(c));}
+  return el;
+}
+function timeField(id,value,label,onchange){
+  const m=/^(\d{1,2}):(\d{2})$/.exec(value||'');
+  const hv=m?+m[1]:null,mv=m?+m[2]:null;
+  const hs=h('select',{class:'inp',id:id+'-h','aria-label':label+', години'});
+  const ms=h('select',{class:'inp',id:id+'-m','aria-label':label+', хвилини'});
+  if(hv===null){hs.append(h('option',{value:''},'--'));ms.append(h('option',{value:''},'--'));}
+  for(let i=0;i<24;i++)hs.append(h('option',{value:i,selected:i===hv},p2(i)));
+  for(let i=0;i<60;i++)ms.append(h('option',{value:i,selected:i===mv},p2(i)));
+  const fire=()=>{if(hs.value===''||ms.value==='')return;onchange(p2(+hs.value)+':'+p2(+ms.value));};
+  hs.addEventListener('change',fire);ms.addEventListener('change',fire);
+  return h('div',{class:'tsel',role:'group','aria-label':label},hs,h('span',{class:'tsel-c','aria-hidden':'true'},':'),ms);
+}
+function armConfirm(btn,label,fn){
+  const orig=btn.textContent;let armed=false,t;
+  const reset=()=>{armed=false;btn.textContent=orig;btn.classList.remove('armed');};
+  btn.addEventListener('click',()=>{
+    if(!armed){armed=true;btn.textContent=label;btn.classList.add('armed');t=setTimeout(reset,4000);}
+    else{clearTimeout(t);reset();fn();}
+  });
+}
+function fmtLeft(s){
+  s=Math.max(0,Math.floor(s));
+  const d=Math.floor(s/86400);s%=86400;
+  const hh=Math.floor(s/3600),mm=Math.floor(s%3600/60),ss=s%60;
+  if(d)return d+'д '+p2(hh)+':'+p2(mm);
+  if(hh)return hh+':'+p2(mm)+':'+p2(ss);
+  return p2(mm)+':'+p2(ss);
+}
+
+/* ---------- state ---------- */
+function genBells(a){
+  let t=toMin(a.first);if(isNaN(t))t=510;
+  const out=[];
+  for(let i=1;i<=a.count;i++){
+    const e=t+a.len;if(e>=1440)break;
+    out.push({s:minStr(t),e:minStr(e)});
+    t=e+(i===a.bigAfter?a.bigLen:a.brk);
+  }
+  return out;
+}
+function defaultState(){
+  const sched={};
+  for(let d=1;d<=5;d++)sched[d]=SAMPLE[d].map(x=>({sub:x[0],room:x[1]}));
+  return {bells:genBells(DEF_AUTO),sched,auto:Object.assign({},DEF_AUTO),hw:[],event:Object.assign({},DEF_EVENT),opts:{sound:false,awake:false}};
+}
+function normalize(o){
+  if(!o.auto)o.auto=Object.assign({},DEF_AUTO);
+  if(!Array.isArray(o.hw))o.hw=[];
+  if(!o.event||typeof o.event!=='object')o.event=Object.assign({},DEF_EVENT);
+  if(!o.opts||typeof o.opts!=='object')o.opts={sound:false,awake:false};
+  for(let k=1;k<=5;k++)if(!Array.isArray(o.sched[k]))o.sched[k]=[];
+  return o;
+}
+function load(){
+  try{
+    const raw=localStorage.getItem(KEY);
+    if(raw){
+      const o=JSON.parse(raw);
+      if(o&&Array.isArray(o.bells)&&o.sched&&typeof o.sched==='object'&&o.bells.every(b=>b&&typeof b.s==='string'&&typeof b.e==='string'))return normalize(o);
+    }
+  }catch(e){}
+  return defaultState();
+}
+let state=load();
+let storageOk=true;
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(state));storageOk=true;}catch(e){storageOk=false;}
+  const n=$('#store-note');if(n)n.hidden=storageOk;
+}
+function getSlot(d,i){return (state.sched[d]||[])[i]||{sub:'',room:''};}
+function setSlot(d,i,key,val){
+  const a=state.sched[d]||(state.sched[d]=[]);
+  while(a.length<=i)a.push({sub:'',room:''});
+  a[i][key]=val;save();
+}
+
+/* ---------- schedule logic ---------- */
+function dayLessons(dow){
+  if(dow<1||dow>5)return [];
+  const arr=state.sched[dow]||[];
+  let last=-1;
+  for(let i=0;i<arr.length;i++)if(arr[i]&&arr[i].sub&&arr[i].sub.trim())last=i;
+  const count=Math.min(state.bells.length,last>=0?last+1:state.bells.length);
+  const out=[];
+  for(let i=0;i<count;i++){
+    const b=state.bells[i],s=toMin(b.s),e=toMin(b.e);
+    if(isNaN(s)||isNaN(e)||e<=s)continue;
+    const sl=getSlot(dow,i);
+    out.push({n:i+1,s:s*60,e:e*60,st:b.s,et:b.e,sub:(sl.sub||'').trim(),room:(sl.room||'').trim()});
+  }
+  return out;
+}
+function nextSchoolDay(dow,from){
+  for(let d=from;d<=7;d++){const w=(dow+d)%7;const L=dayLessons(w);if(L.length)return {d,w,L};}
+  return null;
+}
+function compute(now){
+  const dow=now.getDay(),sec=now.getHours()*3600+now.getMinutes()*60+now.getSeconds();
+  const L=dayLessons(dow);
+  const r={dow,sec,L,state:'off',cur:null,prev:null,next:null,lessonLeft:null,breakLeft:null,startLeft:null,dayLeft:null,nd:null};
+  if(L.length){
+    const first=L[0],last=L[L.length-1];
+    if(sec<first.s){r.state='before';r.next=first;r.startLeft=first.s-sec;r.dayLeft=last.e-sec;return r;}
+    if(sec<last.e){
+      for(let i=0;i<L.length;i++){
+        if(sec>=L[i].s&&sec<L[i].e){r.state='lesson';r.cur=L[i];r.next=L[i+1]||null;r.lessonLeft=L[i].e-sec;if(r.next)r.startLeft=r.next.s-sec;r.dayLeft=last.e-sec;return r;}
+        if(i<L.length-1&&sec>=L[i].e&&sec<L[i+1].s){r.state='break';r.prev=L[i];r.next=L[i+1];r.breakLeft=r.next.s-sec;r.startLeft=r.breakLeft;r.dayLeft=last.e-sec;return r;}
+      }
+    }
+    r.state='after';
+  }
+  const nd=nextSchoolDay(dow,1);
+  r.nd=nd;
+  if(nd){r.next=nd.L[0];r.startLeft=nd.d*86400+nd.L[0].s-sec;}
+  return r;
+}
+
+/* ---------- home rendering ---------- */
+const subj=l=>l.sub||'без назви';
+function renderClock(now){
+  $('#date').textContent=now.toLocaleDateString('uk-UA',{weekday:'long',day:'numeric',month:'long'});
+  $('#clock').textContent=p2(now.getHours())+':'+p2(now.getMinutes())+':'+p2(now.getSeconds());
+}
+function renderHero(r){
+  $('#hero').dataset.state=r.state;
+  let chip,title,meta,pct=null,lt='',rt='';
+  const ndText=r.nd?'Наступні уроки '+(r.nd.d===1?'завтра':ON[r.nd.w])+' о '+r.nd.L[0].st:'Немає наступних уроків';
+  if(!state.bells.length){chip='Немає дзвінків';title='Додайте час уроків';meta='У розділі «Дзвінки» вкажіть, коли починаються й закінчуються уроки.';}
+  else if(r.state==='lesson'){
+    const c=r.cur;chip='Йде урок';title='Урок '+c.n+' · '+subj(c);
+    meta=c.st+'–'+c.et+(c.room?' · каб. '+c.room:'');
+    pct=(r.sec-c.s)/(c.e-c.s);lt='минуло '+Math.floor((r.sec-c.s)/60)+' хв';rt='лишилось '+Math.ceil(r.lessonLeft/60)+' хв';
+  }else if(r.state==='break'){
+    chip='Зараз';title='Перерва';
+    meta='Далі: '+subj(r.next)+(r.next.room?' · каб. '+r.next.room:'');
+    pct=(r.sec-r.prev.e)/(r.next.s-r.prev.e);lt='минуло '+Math.floor((r.sec-r.prev.e)/60)+' хв';rt='лишилось '+Math.ceil(r.breakLeft/60)+' хв';
+  }else if(r.state==='before'){
+    chip='Уроки ще не почались';title='Перший урок о '+r.next.st;
+    meta=subj(r.next)+(r.next.room?' · каб. '+r.next.room:'');
+  }else if(r.state==='after'){
+    chip='Уроки закінчились';title='На сьогодні все';meta=ndText;
+  }else{
+    chip='Вихідний';title='Сьогодні без уроків';meta=ndText;
+  }
+  $('#h-chip').textContent=chip;$('#h-title').textContent=title;$('#h-meta').textContent=meta;
+  const bar=$('#h-bar');bar.hidden=pct===null;
+  if(pct!==null){$('#h-fill').style.width=Math.min(100,Math.max(0,pct*100)).toFixed(1)+'%';$('#h-lt').textContent=lt;$('#h-rt').textContent=rt;}
+}
+function setTile(i,left,cap){
+  const t=$('#t'+i);
+  t.dataset.active=left!=null?'1':'0';
+  $('#v'+i).textContent=left!=null?fmtLeft(left):'—';
+  $('#c'+i).textContent=cap;
+}
+function renderTiles(r){
+  const last=r.L.length?r.L[r.L.length-1]:null;
+  setTile(1,r.lessonLeft,r.cur?'Урок '+r.cur.n+' закінчується о '+r.cur.et:'Зараз не урок');
+  setTile(2,r.breakLeft,r.next&&r.state==='break'?'Урок '+r.next.n+' почнеться о '+r.next.st:'Зараз не перерва');
+  setTile(3,r.startLeft,r.next?'Урок '+r.next.n+' о '+r.next.st+(r.nd?' ('+(r.nd.d===1?'завтра':ON[r.nd.w])+')':''):'Більше уроків немає');
+  setTile(4,r.dayLeft,last&&r.dayLeft!=null?'Останній урок ('+last.n+') закінчується о '+last.et:(r.state==='after'?'Уроки на сьогодні закінчились':'Сьогодні немає уроків'));
+}
+let todaySig='';
+function renderToday(r){
+  let dow=r.dow,L=r.L,title='Сьогодні';
+  if(r.state==='off'||r.state==='after'){
+    if(r.nd){dow=r.nd.w;L=r.nd.L;title=r.nd.d===1?'Завтра':'Наступний день';}else L=[];
+  }
+  let hl=-1,nx=-1;
+  if(r.state==='lesson')hl=r.cur.n;
+  else if(r.state==='break')nx=r.next.n;
+  else if(r.state==='before')nx=r.next.n;
+  const showPast=title==='Сьогодні';
+  const sig=[title,dow,hl,nx,showPast?Math.floor(r.sec/30):0,JSON.stringify(L.map(l=>[l.n,l.st,l.et,l.sub,l.room]))].join('|');
+  if(sig===todaySig)return;
+  todaySig=sig;
+  $('#today-h').textContent=title;
+  $('#today-s').textContent=DAYS[dow];
+  const ol=$('#today');ol.textContent='';
+  if(!L.length){ol.append(h('li',{class:'empty'},'Немає уроків. Додайте предмети в розділі «Розклад».'));return;}
+  L.forEach(l=>{
+    const past=showPast&&r.sec>=l.e&&l.n!==hl;
+    const cls='row'+(l.n===hl?' now':'')+(l.n===nx?' next':'')+(past?' past':'');
+    ol.append(h('li',{class:cls},
+      h('span',{class:'n'},l.n),
+      h('div',{},
+        h('div',{class:'s'},subj(l),l.n===hl?h('span',{class:'pill'},'зараз'):null,l.n===nx?h('span',{class:'pill alt'},'далі'):null),
+        h('div',{class:'tm'},l.st+'–'+l.et)),
+      h('span',{class:'rm'},l.room?'каб. '+l.room:'')));
+  });
+}
+let actx=null;
+function primeAudio(){
+  try{
+    actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+    if(actx.state==='suspended')actx.resume();
+  }catch(e){}
+}
+function ding(kind){
+  try{
+    primeAudio();
+    if(!actx)return;
+    const t0=actx.currentTime;
+    const notes=kind==='start'?[880,1318]:[1318,880];
+    notes.forEach((f,i)=>{
+      const o=actx.createOscillator(),g=actx.createGain(),t=t0+i*0.45;
+      o.type='sine';o.frequency.value=f;
+      g.gain.setValueAtTime(0.0001,t);
+      g.gain.exponentialRampToValueAtTime(0.35,t+0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001,t+1.2);
+      o.connect(g);g.connect(actx.destination);
+      o.start(t);o.stop(t+1.3);
+    });
+  }catch(e){}
+}
+let wl=null;
+async function setAwake(on){
+  try{
+    if(on){
+      if('wakeLock' in navigator&&!document.hidden&&!wl){
+        wl=await navigator.wakeLock.request('screen');
+        wl.addEventListener('release',()=>{wl=null;});
+      }
+    }else if(wl){await wl.release();wl=null;}
+  }catch(e){wl=null;}
+}
+let prevKey=null;
+function checkBell(r){
+  const key=r.state==='lesson'?'L'+r.cur.n:'X';
+  if(prevKey!==null&&key!==prevKey&&state.opts&&state.opts.sound){
+    if(key[0]==='L')ding('start');else ding('end');
+  }
+  prevKey=key;
+}
+function renderHw(){
+  const ul=$('#hw-list');ul.textContent='';
+  const list=state.hw||(state.hw=[]);
+  $('#hw-s').textContent=list.length?'лишилось '+list.filter(x=>!x.done).length+' із '+list.length:'';
+  if(!list.length){ul.append(h('li',{class:'empty'},'Поки нічого. Запишіть, що задали.'));return;}
+  list.forEach((it,i)=>{
+    ul.append(h('li',{class:'hw'+(it.done?' done':'')},
+      h('input',{type:'checkbox',id:'hw-c-'+it.id,checked:it.done,'aria-label':'Виконано: '+it.text,onchange:e=>{it.done=e.target.checked;save();renderHw();}}),
+      h('label',{for:'hw-c-'+it.id},it.text),
+      h('button',{class:'x',type:'button','aria-label':'Видалити: '+it.text,onclick:()=>{list.splice(i,1);save();renderHw();}},h('span',{'aria-hidden':'true'},'✕'))));
+  });
+  if(list.some(x=>x.done)){
+    const b=h('button',{class:'btn',type:'button'},'Прибрати виконані');
+    b.addEventListener('click',()=>{state.hw=list.filter(x=>!x.done);save();renderHw();});
+    ul.append(h('li',{},b));
+  }
+}
+function plural(n,a,b,c){const m=n%100,k=n%10;if(m>10&&m<15)return c;if(k===1)return a;if(k>1&&k<5)return b;return c;}
+function renderEvent(){
+  const ev=state.event,box=$('#ev');
+  const m=ev&&/^(\d{4})-(\d{2})-(\d{2})$/.exec(ev.date||'');
+  if(!m){box.hidden=true;return;}
+  const now=new Date();
+  const t=new Date(+m[1],+m[2]-1,+m[3]);
+  const days=Math.round((t-new Date(now.getFullYear(),now.getMonth(),now.getDate()))/864e5);
+  if(days<0){box.hidden=true;return;}
+  box.hidden=false;
+  $('#ev-name').textContent=(ev.name||'').trim()||'Подія';
+  const ds=t.toLocaleDateString('uk-UA',{day:'numeric',month:'long'});
+  $('#ev-days').textContent=days===0?'Сьогодні':String(days);
+  $('#ev-cap').textContent=days===0?ds:plural(days,'день','дні','днів')+' · '+ds;
+}
+function tick(){
+  const now=new Date();
+  renderClock(now);
+  const r=compute(now);
+  renderHero(r);renderTiles(r);renderToday(r);renderEvent();checkBell(r);
+}
+
+/* ---------- timetable view ---------- */
+let selDay=null;
+function renderTimetable(){
+  const root=$('#view-timetable .body');root.textContent='';
+  const todayW=new Date().getDay();
+  if(selDay==null)selDay=(todayW>=1&&todayW<=5)?todayW:1;
+  const day=selDay;
+  const tabs=h('div',{class:'tabs',role:'tablist','aria-label':'День тижня'},
+    [1,2,3,4,5].map(d=>h('button',{class:'tab',type:'button',role:'tab','aria-selected':String(d===day),'data-today':d===todayW?'1':null,onclick:()=>{selDay=d;renderTimetable();}},SHORT[d])));
+  const slots=h('div',{class:'slots'});
+  if(!state.bells.length)slots.append(h('p',{class:'empty'},'Спочатку додайте час уроків у розділі «Дзвінки».'));
+  state.bells.forEach((b,i)=>{
+    const sl=getSlot(day,i);
+    slots.append(h('div',{class:'slot'},
+      h('div',{class:'slot-n'},h('b',{},i+1),h('span',{},b.s||'--:--')),
+      h('input',{class:'inp',type:'text',id:'sub-'+day+'-'+i,list:'subjects',placeholder:'Предмет',value:sl.sub,autocomplete:'off','aria-label':'Предмет, урок '+(i+1),oninput:e=>setSlot(day,i,'sub',e.target.value)}),
+      h('input',{class:'inp',type:'text',id:'room-'+day+'-'+i,placeholder:'Каб.',value:sl.room,maxlength:'12',autocomplete:'off','aria-label':'Кабінет, урок '+(i+1),oninput:e=>setSlot(day,i,'room',e.target.value)})));
+  });
+  const clear=h('button',{class:'btn',type:'button'},'Очистити день');
+  armConfirm(clear,'Точно очистити '+DAYS[day].toLowerCase()+'?',()=>{state.sched[day]=[];save();renderTimetable();});
+  root.append(
+    tabs,
+    h('section',{class:'card'},
+      h('div',{class:'card-h'},h('h2',{},DAYS[day]),h('span',{},'час беруться з розділу «Дзвінки»')),
+      slots,
+      h('p',{class:'note'},'День закінчується після останнього заповненого уроку. Якщо день порожній, діють усі дзвінки.'),
+      h('div',{class:'btns'},clear)));
+}
+
+/* ---------- bells view ---------- */
+function renderBells(){
+  const root=$('#view-bells .body');root.textContent='';
+  const a=state.auto;
+  const numField=(id,label,key,min,max)=>h('div',{class:'field'},
+    h('label',{for:id},label),
+    h('input',{class:'inp',id,type:'number',inputmode:'numeric',min,max,step:'1',value:a[key],onchange:e=>{
+      const n=parseInt(e.target.value,10);
+      a[key]=isNaN(n)?a[key]:Math.min(max,Math.max(min,n));
+      e.target.value=a[key];save();}}));
+  const firstField=h('div',{class:'field'},
+    h('span',{class:'lbl'},'Перший урок починається'),
+    timeField('auto-first',a.first,'Перший урок починається',v=>{a.first=v;save();}));
+  const applyBtn=h('button',{class:'btn primary',type:'button'},'Розрахувати дзвінки');
+  armConfirm(applyBtn,'Замінити всі дзвінки?',()=>{state.bells=genBells(a);save();buildRows();});
+
+  const list=h('div',{class:'blist',id:'bell-list'});
+  const addBtn=h('button',{class:'btn',type:'button'},'Додати урок');
+
+  function updateWarn(){
+    state.bells.forEach((b,i)=>{
+      const w=$('#w'+i);if(!w)return;
+      const s=toMin(b.s),e=toMin(b.e);let msg='';
+      if(isNaN(s)||isNaN(e))msg='Вкажіть початок і кінець уроку.';
+      else if(e<=s)msg='Кінець має бути пізніше за початок.';
+      else if(i>0){const pe=toMin(state.bells[i-1].e);if(!isNaN(pe)&&s<pe)msg='Починається раніше, ніж закінчується урок '+i+'.';}
+      w.textContent=msg;w.hidden=!msg;
+    });
+    addBtn.disabled=state.bells.length>=12;
+  }
+  function setGap(i,val){
+    const n=parseInt(val,10);
+    if(isNaN(n))return buildRows();
+    const gap=Math.min(120,Math.max(0,n));
+    const cur=toMin(state.bells[i].e),nxt=toMin(state.bells[i+1].s);
+    if(isNaN(cur)||isNaN(nxt))return buildRows();
+    let delta=cur+gap-nxt;
+    const lastEnd=toMin(state.bells[state.bells.length-1].e);
+    if(!isNaN(lastEnd)&&lastEnd+delta>1439)delta=1439-lastEnd;
+    for(let j=i+1;j<state.bells.length;j++){
+      const b=state.bells[j],s=toMin(b.s),e=toMin(b.e);
+      if(!isNaN(s))b.s=minStr(s+delta);
+      if(!isNaN(e))b.e=minStr(e+delta);
+    }
+    save();buildRows();
+  }
+  function buildRows(){
+    list.textContent='';
+    list.append(h('div',{class:'bhead'},h('span',{},'№'),h('span',{},'Початок'),h('span',{},'Кінець'),h('span',{})));
+    state.bells.forEach((b,i)=>{
+      const rm=h('button',{class:'x',type:'button','aria-label':'Видалити урок '+(i+1),disabled:state.bells.length<=1,onclick:()=>{
+        state.bells.splice(i,1);
+        for(let d=1;d<=5;d++){const arr=state.sched[d];if(Array.isArray(arr)&&arr.length>i)arr.splice(i,1);}
+        save();buildRows();}},
+        h('span',{'aria-hidden':'true'},'✕'));
+      list.append(h('div',{class:'brow'},
+        h('span',{class:'bn'},i+1),
+        timeField('bs-'+i,b.s,'Початок уроку '+(i+1),v=>{b.s=v;save();buildRows();}),
+        timeField('be-'+i,b.e,'Кінець уроку '+(i+1),v=>{b.e=v;save();buildRows();}),
+        rm,
+        h('div',{class:'bwarn',id:'w'+i,hidden:true})));
+      if(i<state.bells.length-1){
+        const gap=toMin(state.bells[i+1].s)-toMin(b.e);
+        list.append(h('div',{class:'bgap'},
+          h('label',{for:'gap-'+i},'Перерва після уроку '+(i+1)),
+          h('input',{class:'inp',id:'gap-'+i,type:'number',inputmode:'numeric',min:'0',max:'120',step:'1',value:isNaN(gap)?'':gap,onchange:e=>setGap(i,e.target.value)}),
+          h('span',{},'хв')));
+      }
+    });
+    updateWarn();
+  }
+  addBtn.addEventListener('click',()=>{
+    if(state.bells.length>=12)return;
+    const last=state.bells[state.bells.length-1];
+    let s=last?toMin(last.e):NaN;
+    s=isNaN(s)?14*60:s+(a.brk||10);
+    const e=s+(a.len||45);
+    if(e>=1440)return;
+    state.bells.push({s:minStr(s),e:minStr(e)});save();buildRows();
+  });
+  const resetBtn=h('button',{class:'btn',type:'button'},'Скинути все до прикладу');
+  armConfirm(resetBtn,'Видалити свій розклад?',()=>{state=defaultState();save();selDay=null;renderBells();});
+
+  root.append(
+    h('section',{class:'card'},
+      h('div',{class:'card-h'},h('h2',{},'Швидке заповнення')),
+      h('p',{class:'note'},'Вкажіть правила школи, і дзвінки розрахуються самі. Потім будь-який час можна поправити вручну.'),
+      h('div',{class:'fields'},
+        firstField,
+        numField('auto-count','Кількість уроків','count',1,12),
+        numField('auto-len','Тривалість уроку, хв','len',10,120),
+        numField('auto-brk','Перерва, хв','brk',0,120),
+        numField('auto-big','Довга перерва після уроку №','bigAfter',0,12),
+        numField('auto-biglen','Довга перерва, хв','bigLen',0,120)),
+      h('div',{class:'btns'},applyBtn)),
+    h('section',{class:'card'},
+      h('div',{class:'card-h'},h('h2',{},'Час уроків')),
+      list,
+      h('div',{class:'btns'},addBtn)),
+    h('section',{class:'card'},
+      h('div',{class:'card-h'},h('h2',{},'Відлік до події')),
+      h('p',{class:'note'},'Показується на головній сторінці. Зараз стоїть приклад: змініть назву й дату на свої.'),
+      h('div',{class:'fields'},
+        h('div',{class:'field'},h('label',{for:'ev-name-in'},'Назва'),h('input',{class:'inp',id:'ev-name-in',type:'text',maxlength:'40',value:state.event.name,oninput:e=>{state.event.name=e.target.value;save();}})),
+        h('div',{class:'field'},h('label',{for:'ev-date-in'},'Дата'),h('input',{class:'inp',id:'ev-date-in',type:'date',value:state.event.date,onchange:e=>{state.event.date=e.target.value;save();}})))),
+    h('section',{class:'card'},
+      h('div',{class:'card-h'},h('h2',{},'Зручності')),
+      h('label',{class:'opt',for:'opt-sound'},
+        h('input',{type:'checkbox',id:'opt-sound',checked:state.opts.sound,onchange:e=>{state.opts.sound=e.target.checked;save();if(e.target.checked)ding('start');}}),
+        h('span',{},h('b',{},'Дзвінок на початку й в кінці уроку'),h('small',{},'Лунає, поки сторінка відкрита. Після перезавантаження торкніться екрана один раз.'))),
+      h('label',{class:'opt',for:'opt-awake'},
+        h('input',{type:'checkbox',id:'opt-awake',checked:state.opts.awake,onchange:e=>{state.opts.awake=e.target.checked;save();setAwake(e.target.checked);}}),
+        h('span',{},h('b',{},'Не гасити екран'),h('small',{},'Зручно, коли телефон лежить на парті з таймером. У деяких браузерах може не працювати.'))),
+      h('div',{class:'btns'},h('button',{class:'btn',type:'button',onclick:()=>ding('start')},'Почути дзвінок'))),
+    h('section',{class:'card'},
+      h('div',{class:'card-h'},h('h2',{},'Дані')),
+      h('p',{class:'note'},'Розклад і дзвінки зберігаються лише в цьому браузері на цьому пристрої. Тут показано приклад: замініть його своїм.'),
+      h('p',{class:'note warn',id:'store-note',hidden:true},'Браузер не дозволяє зберегти зміни, тому після закриття сторінки вони зникнуть.'),
+      h('div',{class:'btns'},resetBtn)));
+  buildRows();
+  $('#store-note').hidden=storageOk;
+}
+
+/* ---------- routing & start ---------- */
+const VIEWS=['home','timetable','bells'];
+function route(){
+  let v=(location.hash||'').slice(1);
+  if(VIEWS.indexOf(v)<0)v='home';
+  VIEWS.forEach(n=>{
+    $('#view-'+n).hidden=n!==v;
+    $('#nav-'+n).setAttribute('aria-current',n===v?'page':'false');
+  });
+  if(v==='timetable')renderTimetable();
+  if(v==='bells')renderBells();
+  if(v==='home'){todaySig='';tick();renderHw();}
+  window.scrollTo(0,0);
+}
+$('#hw-form').addEventListener('submit',e=>{
+  e.preventDefault();
+  const inp=$('#hw-text'),t=inp.value.trim();
+  if(!t)return;
+  (state.hw||(state.hw=[])).unshift({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),text:t,done:false});
+  inp.value='';save();renderHw();
+});
+const dl=$('#subjects');
+SUBJECTS.forEach(s=>dl.append(h('option',{value:s})));
+window.addEventListener('hashchange',route);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){tick();if(state.opts.awake&&!wl)setAwake(true);}});
+route();
+setInterval(tick,1000);
+if(state.opts.awake)setAwake(true);
+document.addEventListener('pointerdown',()=>{if(state.opts.sound)primeAudio();},{passive:true});
+})();
+</script>
+
+</body>
+</html>
