@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>body{margin:0}[hidden]{display:none!important}img{max-width:100%}</style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#12291F">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>Мій дзвінок</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="claude:search" content="Шкільний застосунок із таймерами: скільки лишилось до кінця уроку, до кінця перерви і до початку наступного уроку. Є редагований розклад уроків на тиждень і налаштування часу дзвінків. Також є список домашніх завдань із галочками, відлік днів до канікул, звуковий дзвінок і режим «не гасити екран». Схоже на електронний щоденник або розклад дзвінків.">
@@ -730,5 +733,8 @@ document.addEventListener('pointerdown',()=>{if(state.opts.sound)primeAudio();},
 })();
 </script>
 
+<script>
+if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});}
+</script>
 </body>
 </html>
